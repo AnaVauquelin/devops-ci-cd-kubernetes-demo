@@ -1,0 +1,59 @@
+name: CI/CD Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies & linters
+        run: |
+          pip install -r app/requirements.txt pytest ruff
+
+      - name: Lint Python code
+        run: ruff check app tests
+
+      - name: Run unit tests
+        run: PYTHONPATH=. pytest -v
+
+      - name: Lint Helm chart
+        run: helm lint ./helm/flask-api
+
+  build-scan-deploy-test:
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t flask-api:ci .
+
+      - name: Scan Docker image with Trivy
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image --severity CRITICAL --exit-code 1 flask-api:ci
+
+      - name: Create Kind Kubernetes cluster
+        uses: helm/kind-action@v1.10.0
+
+      - name: Load image into Kind cluster
+        run: kind load docker-image flask-api:ci
+
+      - name: Deploy with Helm & verify rollout
+        run: |
+          helm upgrade --install demo ./helm/flask-api \
+            --set image.repository=flask-api \
+            --set image.tag=ci \
+            --wait --timeout 90s
+          kubectl get pods,svc,hpa
