@@ -46,9 +46,11 @@ jobs:
 
       - name: Create Kind Kubernetes cluster
         uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: kind
 
       - name: Load image into Kind cluster
-        run: kind load docker-image flask-api:ci
+        run: kind load docker-image flask-api:ci --name kind
 
       - name: Deploy with Helm & verify rollout
         run: |
